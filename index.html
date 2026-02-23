@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>空洞閉じ込め仮説 — 3Dビジュアライゼーション</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a1a; overflow: hidden; font-family: 'Helvetica Neue', Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif; }
+#canvas-container { width: 100vw; height: 100vh; }
+
+/* Title */
+#title-box { position: absolute; top: 16px; left: 20px; pointer-events: none; }
+#title-box h1 { color: #aaccff; font-size: 22px; font-weight: 700; letter-spacing: 2px; text-shadow: 0 0 20px rgba(68,136,255,0.5); margin: 0; }
+#title-box .sub { color: #667799; font-size: 12px; margin-top: 2px; }
+
+/* Phase indicator */
+#phase-box { position: absolute; top: 16px; right: 20px; text-align: right; pointer-events: none; }
+#phase-label { font-size: 16px; font-weight: 600; transition: color 0.5s, text-shadow 0.5s; }
+#phase-dots { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.phase-dot { width: 10px; height: 10px; border-radius: 50%; background: #333; transition: all 0.5s; }
+
+/* Legend */
+#legend { position: absolute; bottom: 80px; left: 20px; pointer-events: none; display: flex; flex-direction: column; gap: 6px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+/* Controls */
+#controls { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; }
+#controls button {
+  background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+  color: #ccc; padding: 8px 20px; border-radius: 20px; cursor: pointer;
+  font-size: 13px; backdrop-filter: blur(10px); transition: all 0.2s;
+  font-family: inherit;
+}
+#controls button:hover { background: rgba(255,255,255,0.2); }
+
+/* Annotation cards */
+.anno-card {
+  position: absolute; bottom: 140px; right: 20px;
+  border-radius: 8px; padding: 10px 16px; max-width: 280px;
+  pointer-events: none; opacity: 0; transition: opacity 0.5s;
+}
+.anno-card.visible { opacity: 1; }
+.anno-card .card-title { font-size: 13px; font-weight: 600; }
+.anno-card .card-body { font-size: 11px; margin-top: 4px; }
+.anno-card .card-eq { font-size: 10px; margin-top: 6px; font-style: italic; }
+
+#card-1 { background: rgba(255,136,68,0.12); border: 1px solid rgba(255,136,68,0.3); }
+#card-1 .card-title { color: #ff8844; }
+#card-1 .card-body { color: #ccaa88; }
+
+#card-2 { background: rgba(68,136,255,0.12); border: 1px solid rgba(68,136,255,0.3); }
+#card-2 .card-title { color: #4488ff; }
+#card-2 .card-body { color: #88aacc; }
+
+#card-3 { background: rgba(255,68,68,0.12); border: 1px solid rgba(255,68,68,0.3); }
+#card-3 .card-title { color: #ff4466; }
+#card-3 .card-body { color: #cc8888; }
+#card-3 .card-eq { color: #887766; }
+
+/* Drag hint */
+#drag-hint { position: absolute; bottom: 56px; left: 50%; transform: translateX(-50%); color: #445566; font-size: 10px; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<!-- Title -->
+<div id="title-box">
+  <h1>空洞閉じ込め仮説</h1>
+  <div class="sub">Cavity Trapping Hypothesis &mdash; Yamada &amp; Arai (2026)</div>
+</div>
+
+<!-- Phase indicator -->
+<div id="phase-box">
+  <div id="phase-label">親世界（爆発前）</div>
+  <div id="phase-dots">
+    <div class="phase-dot" id="dot-0"></div>
+    <div class="phase-dot" id="dot-1"></div>
+    <div class="phase-dot" id="dot-2"></div>
+    <div class="phase-dot" id="dot-3"></div>
+  </div>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="legend-item">
+    <div class="legend-dot" style="background:#88aaff"></div>
+    <span style="color:#88aaff">親世界の物質 (P)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-dot" style="background:#ffcc44"></div>
+    <span style="color:#ffcc44">閉じ込められた破片 (f_trap · ρ_P)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-dot" style="background:transparent; border:1.5px solid #44aaff"></div>
+    <span style="color:#44aaff">空洞境界 Σ(t)</span>
+  </div>
+  <div class="legend-item">
+    <div class="legend-dot" style="background:#ff4444"></div>
+    <span style="color:#ff4466">我々の位置（爆発の中心）</span>
+  </div>
+</div>
+
+<!-- Controls -->
+<div id="controls">
+  <button id="btn-toggle">⏸ 一時停止</button>
+  <button id="btn-restart">↻ 最初から</button>
+</div>
+
+<!-- Annotation cards -->
+<div class="anno-card" id="card-1">
+  <div class="card-title">公理 3: 破片閉じ込め</div>
+  <div class="card-body">膨張する境界に大半の物質は押しのけられるが、一部の破片が空洞内に取り残される</div>
+</div>
+<div class="anno-card" id="card-2">
+  <div class="card-title">公理 5: 巨視的極限</div>
+  <div class="card-body">爆発の規模が広くなりすぎると宇宙空間みたいな概念になる（山田）</div>
+</div>
+<div class="anno-card" id="card-3">
+  <div class="card-title">現在の宇宙</div>
+  <div class="card-body">我々はビッグバン以降も続く爆発の中心にいまもいる。物質は親世界の残片である。</div>
+  <div class="card-eq">ρ_C(t*) = f_trap · ρ_P ,  f_trap &lt;&lt; 1</div>
+</div>
+
+<div id="drag-hint">ドラッグで視点を回転</div>
+
+<script>
+(function() {
+  // ── Constants ──
+  const PARTICLE_COUNT = 600;
+  const TRAPPED_COUNT = 40;
+  const PHASE_COLORS = ['#6688cc', '#ff8844', '#4488ff', '#ff4466'];
+
+  // ── State ──
+  const state = { phase: 0, time: 0, cavityRadius: 0, playing: true };
+
+  // ── DOM ──
+  const container = document.getElementById('canvas-container');
+  const phaseLabel = document.getElementById('phase-label');
+  const btnToggle = document.getElementById('btn-toggle');
+  const btnRestart = document.getElementById('btn-restart');
+  const cards = [document.getElementById('card-1'), document.getElementById('card-2'), document.getElementById('card-3')];
+  const dots = [0,1,2,3].map(i => document.getElementById('dot-' + i));
+
+  // ── Scene setup ──
+  const W = container.clientWidth, H = container.clientHeight;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a0a1a);
+  scene.fog = new THREE.FogExp2(0x0a0a1a, 0.015);
+
+  const camera = new THREE.PerspectiveCamera(55, W / H, 0.1, 200);
+  camera.position.set(0, 8, 22);
+  camera.lookAt(0, 0, 0);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(W, H);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  // ── Lights ──
+  const ambientLight = new THREE.AmbientLight(0x334466, 0.6);
+  scene.add(ambientLight);
+  const pointLight = new THREE.PointLight(0xffeedd, 1.2, 60);
+  pointLight.position.set(0, 0, 0);
+  scene.add(pointLight);
+  scene.add(new THREE.DirectionalLight(0xaaccff, 0.4).translateX(5).translateY(10).translateZ(7));
+
+  // ── Outer particles (parent world) ──
+  const outerPos = new Float32Array(PARTICLE_COUNT * 3);
+  const outerVel = new Float32Array(PARTICLE_COUNT * 3);
+  const outerInitPos = new Float32Array(PARTICLE_COUNT * 3);
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const r = 3 + Math.random() * 15;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    const idx = i * 3;
+    outerPos[idx]     = outerInitPos[idx]     = r * Math.sin(ph) * Math.cos(th);
+    outerPos[idx + 1] = outerInitPos[idx + 1] = r * Math.sin(ph) * Math.sin(th);
+    outerPos[idx + 2] = outerInitPos[idx + 2] = r * Math.cos(ph);
+    outerVel[idx]     = (Math.random() - 0.5) * 0.3;
+    outerVel[idx + 1] = (Math.random() - 0.5) * 0.3;
+    outerVel[idx + 2] = (Math.random() - 0.5) * 0.3;
+  }
+  const outerGeo = new THREE.BufferGeometry();
+  outerGeo.setAttribute('position', new THREE.BufferAttribute(outerPos, 3));
+  const outerMat = new THREE.PointsMaterial({ color: 0x88aaff, size: 0.15, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const outerPts = new THREE.Points(outerGeo, outerMat);
+  scene.add(outerPts);
+
+  // ── Trapped particles ──
+  const trapPos = new Float32Array(TRAPPED_COUNT * 3);
+  const trapOrig = new Float32Array(TRAPPED_COUNT * 3);
+  for (let i = 0; i < TRAPPED_COUNT; i++) {
+    const r = Math.random() * 2.5;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    const idx = i * 3;
+    trapPos[idx] = trapOrig[idx] = r * Math.sin(ph) * Math.cos(th);
+    trapPos[idx+1] = trapOrig[idx+1] = r * Math.sin(ph) * Math.sin(th);
+    trapPos[idx+2] = trapOrig[idx+2] = r * Math.cos(ph);
+  }
+  const trapGeo = new THREE.BufferGeometry();
+  trapGeo.setAttribute('position', new THREE.BufferAttribute(trapPos, 3));
+  const trapMat = new THREE.PointsMaterial({ color: 0xffcc44, size: 0.3, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const trapPts = new THREE.Points(trapGeo, trapMat);
+  scene.add(trapPts);
+
+  // ── Cavity boundary ──
+  const bndGeo = new THREE.SphereGeometry(1, 64, 64);
+  const bndMat = new THREE.MeshBasicMaterial({ color: 0x44aaff, transparent: true, opacity: 0, wireframe: true, side: THREE.DoubleSide });
+  const bnd = new THREE.Mesh(bndGeo, bndMat);
+  scene.add(bnd);
+
+  // ── Glow shell ──
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x2244aa, transparent: true, opacity: 0, side: THREE.BackSide });
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32), glowMat);
+  scene.add(glow);
+
+  // ── Flash ──
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), flashMat);
+  scene.add(flash);
+
+  // ── Center marker ──
+  const centerMat = new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0 });
+  const center = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), centerMat);
+  scene.add(center);
+
+  // ── Stars ──
+  const starArr = new Float32Array(2000 * 3);
+  for (let i = 0; i < 2000 * 3; i++) starArr[i] = (Math.random() - 0.5) * 150;
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starArr, 3));
+  const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.08, transparent: true, opacity: 0 });
+  scene.add(new THREE.Points(starGeo, starMat));
+
+  // ── Mouse orbit ──
+  let mouseX = 0, mouseY = 0, dragging = false, prevMX = 0, prevMY = 0;
+  renderer.domElement.addEventListener('mousedown', e => { dragging = true; prevMX = e.clientX; prevMY = e.clientY; });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    mouseX += (e.clientX - prevMX) * 0.005;
+    mouseY = Math.max(-1.2, Math.min(1.2, mouseY + (e.clientY - prevMY) * 0.005));
+    prevMX = e.clientX; prevMY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  renderer.domElement.addEventListener('touchstart', e => { dragging = true; prevMX = e.touches[0].clientX; prevMY = e.touches[0].clientY; }, { passive: true });
+  window.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    mouseX += (e.touches[0].clientX - prevMX) * 0.005;
+    mouseY = Math.max(-1.2, Math.min(1.2, mouseY + (e.touches[0].clientY - prevMY) * 0.005));
+    prevMX = e.touches[0].clientX; prevMY = e.touches[0].clientY;
+  }, { passive: true });
+  window.addEventListener('touchend', () => { dragging = false; });
+
+  // ── UI helpers ──
+  function setPhase(p, label) {
+    state.phase = p;
+    state.time = 0;
+    phaseLabel.textContent = label;
+    phaseLabel.style.color = PHASE_COLORS[p];
+    phaseLabel.style.textShadow = '0 0 15px ' + PHASE_COLORS[p] + '66';
+    dots.forEach((d, i) => {
+      d.style.background = i <= p ? PHASE_COLORS[i] : '#333';
+      d.style.boxShadow = i === p ? ('0 0 8px ' + PHASE_COLORS[i]) : 'none';
+    });
+    cards.forEach((c, i) => c.classList.toggle('visible', i === p - 1));
+  }
+  setPhase(0, '親世界（爆発前）');
+
+  // ── Controls ──
+  btnToggle.addEventListener('click', () => {
+    state.playing = !state.playing;
+    btnToggle.textContent = state.playing ? '⏸ 一時停止' : '▶ 再生';
+  });
+
+  btnRestart.addEventListener('click', () => {
+    setPhase(0, '親世界（爆発前）');
+    for (let i = 0; i < PARTICLE_COUNT * 3; i++) outerPos[i] = outerInitPos[i];
+    outerGeo.attributes.position.needsUpdate = true;
+    outerMat.opacity = 0.9; outerMat.color.setHex(0x88aaff);
+    for (let i = 0; i < TRAPPED_COUNT * 3; i++) trapPos[i] = trapOrig[i];
+    trapGeo.attributes.position.needsUpdate = true;
+    trapMat.opacity = 0;
+    bnd.scale.setScalar(0.01); bndMat.opacity = 0;
+    glow.scale.setScalar(0.01); glowMat.opacity = 0;
+    flash.visible = true; flashMat.opacity = 0; flash.scale.setScalar(1);
+    centerMat.opacity = 0; starMat.opacity = 0;
+    pointLight.intensity = 1.2; pointLight.color.setHex(0xffeedd);
+    cards.forEach(c => c.classList.remove('visible'));
+    state.playing = true;
+    btnToggle.textContent = '⏸ 一時停止';
+  });
+
+  // ── Resize ──
+  window.addEventListener('resize', () => {
+    const w = container.clientWidth, h = container.clientHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  });
+
+  // ── Animation loop ──
+  let globalTime = 0;
+  function animate() {
+    requestAnimationFrame(animate);
+    if (!state.playing) { renderer.render(scene, camera); return; }
+
+    const dt = 0.016;
+    state.time += dt;
+    globalTime += dt;
+    const t = state.time;
+
+    // Phase transitions
+    if (state.phase === 0 && t > 3) setPhase(1, '爆発！ 空洞が膨張開始');
+    else if (state.phase === 1 && t > 6) setPhase(2, '膨張継続 → 宇宙空間へ');
+    else if (state.phase === 2 && t > 8) setPhase(3, '現在 — 我々は爆発の中心にいる');
+
+    // ── Phase 0: Parent world idle ──
+    if (state.phase === 0) {
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const idx = i * 3;
+        outerPos[idx]   += outerVel[idx]   * dt * 0.3;
+        outerPos[idx+1] += outerVel[idx+1] * dt * 0.3;
+        outerPos[idx+2] += outerVel[idx+2] * dt * 0.3;
+      }
+      outerGeo.attributes.position.needsUpdate = true;
+      outerMat.opacity = 0.9;
+      outerMat.color.setHex(0x88aaff);
+    }
+
+    // ── Phase 1: Explosion ──
+    if (state.phase === 1) {
+      const cavR = Math.min(t * 1.8, 8);
+      state.cavityRadius = cavR;
+
+      const fi = Math.max(0, 1 - t * 0.5);
+      flashMat.opacity = fi;
+      flash.scale.setScalar(1 + t * 3);
+
+      bnd.scale.setScalar(Math.max(0.01, cavR));
+      bndMat.opacity = Math.min(0.4, t * 0.15);
+      glow.scale.setScalar(Math.max(0.01, cavR * 0.98));
+      glowMat.opacity = Math.min(0.12, t * 0.04);
+
+      pointLight.intensity = 1.2 + fi * 3;
+      pointLight.color.setHex(fi > 0.3 ? 0xffeedd : 0x4466aa);
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const idx = i * 3;
+        const px = outerPos[idx], py = outerPos[idx+1], pz = outerPos[idx+2];
+        const dist = Math.sqrt(px*px + py*py + pz*pz);
+        if (dist < cavR + 0.5 && dist > 0.01) {
+          const f = (cavR + 0.5 - dist) * 0.15;
+          outerPos[idx]   += (px/dist) * f;
+          outerPos[idx+1] += (py/dist) * f;
+          outerPos[idx+2] += (pz/dist) * f;
+        }
+      }
+      outerGeo.attributes.position.needsUpdate = true;
+      outerMat.color.setHex(0x6688cc);
+
+      trapMat.opacity = Math.min(1, t * 0.3);
+      trapMat.size = 0.3;
+    }
+
+    // ── Phase 2: Expansion → space ──
+    if (state.phase === 2) {
+      const cavR = 8 + t * 0.8;
+      state.cavityRadius = cavR;
+
+      bnd.scale.setScalar(cavR);
+      bndMat.opacity = Math.max(0.05, 0.4 - t * 0.04);
+      glow.scale.setScalar(cavR * 0.98);
+      glowMat.opacity = Math.max(0.02, 0.12 - t * 0.012);
+      flash.visible = false;
+      pointLight.intensity = 0.8;
+      pointLight.color.setHex(0x334466);
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const idx = i * 3;
+        const px = outerPos[idx], py = outerPos[idx+1], pz = outerPos[idx+2];
+        const dist = Math.sqrt(px*px + py*py + pz*pz);
+        if (dist < cavR + 0.5 && dist > 0.01) {
+          const f = (cavR + 0.5 - dist) * 0.08;
+          outerPos[idx]   += (px/dist) * f;
+          outerPos[idx+1] += (py/dist) * f;
+          outerPos[idx+2] += (pz/dist) * f;
+        }
+      }
+      outerGeo.attributes.position.needsUpdate = true;
+      outerMat.opacity = Math.max(0.2, 0.9 - t * 0.08);
+
+      starMat.opacity = Math.min(0.6, t * 0.08);
+
+      for (let i = 0; i < TRAPPED_COUNT; i++) {
+        const idx = i * 3;
+        trapPos[idx]   += (Math.random() - 0.5) * 0.01;
+        trapPos[idx+1] += (Math.random() - 0.5) * 0.01;
+        trapPos[idx+2] += (Math.random() - 0.5) * 0.01;
+      }
+      trapGeo.attributes.position.needsUpdate = true;
+    }
+
+    // ── Phase 3: Present ──
+    if (state.phase === 3) {
+      const cavR = 8 + 8 * 0.8 + t * 0.3;
+      state.cavityRadius = cavR;
+
+      bnd.scale.setScalar(cavR);
+      bndMat.opacity = Math.max(0, 0.05 - t * 0.005);
+      glow.scale.setScalar(cavR * 0.98);
+      glowMat.opacity = Math.max(0, 0.02 - t * 0.002);
+
+      starMat.opacity = Math.min(0.8, 0.6 + t * 0.03);
+
+      centerMat.opacity = 0.5 + Math.sin(t * 2) * 0.3;
+      center.scale.setScalar(0.8 + Math.sin(t * 2) * 0.2);
+
+      trapMat.color.setHex(0xffdd66);
+      trapMat.size = 0.35 + Math.sin(t) * 0.05;
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const idx = i * 3;
+        const px = outerPos[idx], py = outerPos[idx+1], pz = outerPos[idx+2];
+        const dist = Math.sqrt(px*px + py*py + pz*pz);
+        if (dist < cavR && dist > 0.01) {
+          const f = (cavR - dist) * 0.02;
+          outerPos[idx]   += (px/dist) * f;
+          outerPos[idx+1] += (py/dist) * f;
+          outerPos[idx+2] += (pz/dist) * f;
+        }
+      }
+      outerGeo.attributes.position.needsUpdate = true;
+      outerMat.opacity = Math.max(0.05, 0.2 - t * 0.02);
+    }
+
+    // ── Camera orbit ──
+    const camR = 22;
+    const angle = globalTime * 0.08 + mouseX;
+    const tilt = 0.35 + mouseY;
+    camera.position.x = camR * Math.sin(angle) * Math.cos(tilt);
+    camera.position.y = camR * Math.sin(tilt) + 3;
+    camera.position.z = camR * Math.cos(angle) * Math.cos(tilt);
+    camera.lookAt(0, 0, 0);
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+})();
+</script>
+</body>
+</html>
